@@ -1,0 +1,740 @@
+
+---
+title: "Case 31: Measurement Model Assessment"
+subtitle: "Confirmatory Factor Analysis | Employees Federal Credit Union"
+author: "Carmen Lia Jimenez Rodriguez"
+date: today
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-title: "Contents"
+    toc-depth: 3
+    number-sections: true
+    smooth-scroll: true
+    embed-resources: true
+    code-fold: false
+    fig-width: 10
+    fig-height: 6
+execute:
+  echo: true
+  warning: true
+  message: false
+editor: source
+---
+
+# Purpose and Case Context
+
+The purpose of this report is to assess the measurement model for Case 31, Employees Federal Credit Union (EFCU), using Confirmatory Factor Analysis (CFA).
+
+In previous assignments, I explored members' perceptions of employee proficiency and operational effectiveness through descriptive statistics, reliability analysis, and exploratory factor analysis. This assignment allows me to take that analysis one step further by evaluating whether the survey indicators adequately represent their proposed latent constructs.
+
+The focus is on measurement quality rather than testing causal relationships or structural hypotheses.
+
+# Learning Notes: CFA and Measurement Models
+
+## Understanding CFA
+
+Confirmatory Factor Analysis is a statistical technique used to evaluate whether a group of observed variables represents a theoretically defined latent construct.
+
+Unlike Exploratory Factor Analysis (EFA), which explores possible relationships among indicators, CFA starts with a previously specified measurement model.
+
+## Reflective and Formative Measurement
+
+One important concept discussed in class was the difference between reflective and formative measurement.
+
+- Reflective indicators are manifestations of an underlying latent construct.
+- Formative indicators collectively contribute to defining a construct.
+
+CFA is generally used to evaluate reflective measurement models. However, it is important to examine whether the proposed indicators are conceptually consistent with this approach.
+
+## Measurement and Structural Models
+
+A measurement model evaluates the relationship between latent constructs and their observed indicators.
+
+A structural model, on the other hand, examines relationships among constructs.
+
+Before testing structural relationships, researchers should establish that the measurement model is sufficiently reliable and valid.
+
+# Case 31 Constructs and Indicators
+
+This analysis focuses on two multi-item constructs.
+
+| Construct | Indicators | Number of Items |
+|---|---|---:|
+| Employee Proficiencies | Q3, Q4, Q5, Q6 | 4 |
+| Operational Effectiveness | Q9r, Q10, Q11, Q12, Q31, Q32, Q33, Q34 | 8 |
+| Total | | 12 |
+
+Employee Proficiencies represents members' perceptions of employee-related performance, while Operational Effectiveness reflects different aspects of the credit union's operations and services.
+
+Single-item variables are not included as latent factors in this CFA because they are measured directly through individual survey questions.
+
+# Data Preparation and Reverse Coding
+
+## Required Packages
+
+```{r}
+library(haven)
+library(lavaan)
+library(semTools)
+library(psych)
+library(knitr)
+library(ggplot2)
+library(semPlot)
+```
+
+## Data Import
+
+```{r}
+efcu <- read_sav("Case 31 Data_efcu_4.sav")
+
+dim(efcu)
+
+names(efcu)
+```
+
+The dataset contains 128 observations and 53 variables. For this analysis, I selected the 12 indicators required for the proposed measurement model.
+
+## Sample Size
+
+```{r}
+sample_info <- data.frame(
+  Measure = c(
+    "Total observations",
+    "Selected indicators",
+    "Observations per indicator"
+  ),
+  Value = c(
+    nrow(efcu),
+    12,
+    round(nrow(efcu) / 12, 2)
+  )
+)
+
+kable(sample_info,
+      caption = "Sample size assessment")
+```
+
+Following the general guidelines discussed in class, approximately 10 observations per indicator may be considered an acceptable starting point, while 20 observations per indicator would be preferable.
+
+The available sample meets the lower guideline, although the sample size and category frequencies should still be considered when interpreting the CFA results.
+
+## Reverse Coding
+
+```{r}
+attr(efcu$q9, "labels")
+
+attr(efcu$q9_r, "labels")
+
+table(
+  Original = efcu$q9,
+  Recoded = efcu$q9_r,
+  useNA = "ifany"
+)
+```
+
+The dataset already contains a recoded version of Q9 named `q9_r`.
+
+The observed original values of 3 and 4 correspond to recoded values of 3 and 2, respectively.
+
+```{r}
+all(
+  as.numeric(efcu$q9_r) ==
+    6 - as.numeric(efcu$q9),
+  na.rm = TRUE
+)
+```
+
+This verifies the transformation for the observed responses. Therefore, I retained the existing recoded variable rather than reversing it again.
+
+## Response Scales and Coding Direction
+
+```{r}
+items <- c(
+  "q3", "q4", "q5", "q6",
+  "q9_r", "q10", "q11", "q12",
+  "q31", "q32", "q33", "q34"
+)
+
+lapply(efcu[items], function(x) {
+  attr(x, "labels")
+})
+
+table(efcu$q10, efcu$q10_r)
+
+attr(efcu$q11, "labels")
+attr(efcu$q12, "labels")
+```
+
+The operational effectiveness indicators use different response formats. Q10 uses four response categories, while Q11 and Q12 are binary indicators.
+
+The original Q10 coding assigns lower values to more favorable responses. Q11 and Q12 are coded as 1 for Yes and 2 for No.
+
+I retained the original indicators specified in the assignment for the hypothesized model. Differences in coding direction are considered when interpreting factor loadings and composite reliability.
+
+## Missing Values and Data Types
+
+```{r}
+cfa_data <- as.data.frame(
+  lapply(efcu[items], function(x) {
+    as.numeric(haven::zap_missing(x))
+  })
+)
+
+data_check <- data.frame(
+  Indicator = names(cfa_data),
+  Type = sapply(cfa_data, class),
+  Missing = colSums(is.na(cfa_data)),
+  Categories = sapply(cfa_data, function(x) {
+    length(unique(na.omit(x)))
+  })
+)
+
+kable(data_check,
+      row.names = FALSE,
+      caption = "Indicator characteristics")
+```
+
+```{r}
+sum(complete.cases(cfa_data))
+```
+
+The indicators were converted to numeric values while respecting SPSS missing-value definitions. The CFA subsequently treats them as ordered categorical indicators.
+
+Listwise deletion is used so that the estimated model is based on observations with complete information across the selected indicators.
+
+## Descriptive Statistics
+
+```{r}
+descriptive <- psych::describe(cfa_data)
+
+kable(
+  descriptive[, c(
+    "n", "mean", "sd", "median",
+    "min", "max", "skew"
+  )],
+  digits = 3,
+  caption = "Descriptive statistics of CFA indicators"
+)
+```
+
+## Response Distributions
+
+```{r}
+distribution_data <- do.call(
+  rbind,
+  lapply(names(cfa_data), function(v) {
+    data.frame(
+      Indicator = v,
+      Response = factor(cfa_data[[v]])
+    )
+  })
+)
+
+ggplot(
+  distribution_data,
+  aes(x = Response)
+) +
+  geom_bar(fill = "#287D8E") +
+  facet_wrap(~ Indicator, scales = "free_x") +
+  labs(
+    title = "Distribution of Survey Responses",
+    subtitle = "Case 31 measurement indicators",
+    x = "Response category",
+    y = "Frequency"
+  ) +
+  theme_minimal(base_size = 12)
+```
+
+Examining response distributions is useful because limited variation and sparse response categories may influence the stability of categorical factor analysis.
+
+# Hypothesized Measurement Model
+
+```{r}
+models <- list()
+fits <- list()
+
+models$m1 <- '
+  Employee_Proficiencies =~ q3 + q4 + q5 + q6
+
+  Operational_Effectiveness =~ q9_r + q10 +
+    q11 + q12 + q31 + q32 + q33 + q34
+'
+
+cat(models$m1)
+```
+
+The proposed model contains two correlated latent factors.
+
+Although both constructs represent members' perceptions of the credit union, they address different aspects of the overall experience. Therefore, they are expected to be related but empirically distinguishable.
+
+# CFA Analysis in R
+
+## Model Estimation
+
+```{r}
+fits$m1 <- cfa(
+  model = models$m1,
+  data = cfa_data,
+  std.lv = TRUE,
+  ordered = names(cfa_data),
+  estimator = "WLSMV",
+  missing = "listwise"
+)
+```
+
+I selected WLSMV because the indicators are ordinal or binary rather than continuous measurements.
+
+Following the approach discussed in class, I used `std.lv = TRUE` to identify the latent factors by fixing their variances to one while freely estimating the factor loadings.
+
+## Model Convergence and Identification
+
+```{r}
+lavInspect(fits$m1, "converged")
+
+lavInspect(fits$m1, "nobs")
+
+lavInspect(fits$m1, "post.check")
+```
+
+```{r}
+summary(
+  fits$m1,
+  fit.measures = TRUE,
+  standardized = TRUE
+)
+```
+
+Model convergence is an important first step, but convergence alone does not establish that a measurement model is reliable, valid, or theoretically appropriate.
+
+# Measurement Model Results
+
+## Model Fit Assessment
+
+```{r}
+fit_indices <- fitMeasures(
+  fits$m1,
+  c(
+    "chisq.scaled",
+    "df.scaled",
+    "pvalue.scaled",
+    "cfi.scaled",
+    "tli.scaled",
+    "rmsea.scaled",
+    "rmsea.ci.lower.scaled",
+    "rmsea.ci.upper.scaled",
+    "srmr"
+  )
+)
+
+fit_table <- data.frame(
+  Indicator = c(
+    "Chi-square",
+    "Degrees of freedom",
+    "P-value",
+    "CFI",
+    "TLI",
+    "RMSEA",
+    "RMSEA CI Lower",
+    "RMSEA CI Upper",
+    "SRMR"
+  ),
+  Value = as.numeric(fit_indices),
+  Guideline = c(
+    "Smaller relative discrepancy",
+    "Greater than zero",
+    "Interpret with sample size",
+    ">= 0.90",
+    ">= 0.90",
+    "<= 0.08",
+    "Confidence interval",
+    "Confidence interval",
+    "<= 0.05 desirable"
+  )
+)
+
+kable(
+  fit_table,
+  digits = 3,
+  caption = "Measurement model fit indices"
+)
+```
+
+```{r}
+fit_ratio <- fit_indices["chisq.scaled"] /
+  fit_indices["df.scaled"]
+
+round(fit_ratio, 3)
+```
+
+The scaled CFI is `r round(fit_indices["cfi.scaled"], 3)`, the scaled TLI is `r round(fit_indices["tli.scaled"], 3)`, and the scaled RMSEA is `r round(fit_indices["rmsea.scaled"], 3)`.
+
+The SRMR is `r round(fit_indices["srmr"], 3)`.
+
+These indices should be interpreted together rather than relying on a single cutoff to determine whether the measurement model is acceptable.
+The overall fit of the hypothesized two-factor measurement model is not satisfactory. Although the CFI (0.900) reaches the minimum acceptable guideline when rounded, the TLI (0.876) falls below the recommended threshold. Additionally, the RMSEA (0.140) and SRMR (0.154) indicate poor model fit.
+
+The chi-square test was statistically significant (χ² = 185.844, df = 53, p < 0.001). Although the chi-square to degrees of freedom ratio of 3.506 falls within a commonly used acceptable range, the remaining fit indices indicate important measurement concerns.
+
+Based on these results, I believe the proposed measurement model requires further examination before moving forward with structural analysis.
+
+## Standardized Factor Loadings
+
+```{r}
+results <- standardizedSolution(fits$m1)
+
+loadings <- results[
+  results$op == "=~",
+  c("lhs", "rhs", "est.std", "pvalue")
+]
+
+names(loadings) <- c(
+  "Construct",
+  "Indicator",
+  "Loading",
+  "P_value"
+)
+
+loadings$Interpretation <- cut(
+  abs(loadings$Loading),
+  breaks = c(
+    -Inf, 0.40, 0.50, 0.60, 0.70, Inf
+  ),
+  labels = c(
+    "Very weak",
+    "Weak",
+    "Moderate",
+    "Moderate to strong",
+    "Strong"
+  ),
+  right = FALSE
+)
+
+kable(
+  loadings,
+  digits = 3,
+  row.names = FALSE,
+  caption = "Standardized factor loadings and significance"
+)
+```
+
+The standardized loadings indicate how strongly each survey item is associated with its proposed latent construct.
+
+A loading of at least 0.50 is generally considered a useful minimum guideline. Negative loadings should also be examined in relation to the original response coding.
+
+## Visualization of Factor Loadings
+
+```{r}
+ggplot(
+  loadings,
+  aes(
+    x = reorder(Indicator, Loading),
+    y = Loading,
+    fill = Construct
+  )
+) +
+  geom_col(width = 0.7) +
+  geom_hline(
+    yintercept = c(-0.5, 0.5),
+    linetype = "dashed",
+    color = "gray40"
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c("#287D8E", "#D9A441")
+  ) +
+  labs(
+    title = "Standardized Factor Loadings",
+    subtitle = "Dashed lines represent loading magnitudes of 0.50",
+    x = "Survey indicator",
+    y = "Standardized loading",
+    fill = "Construct"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom")
+```
+
+## Measurement Model Diagram
+
+```{r}
+#| fig-width: 12
+#| fig-height: 8
+
+semPaths(
+  fits$m1,
+  what = "std",
+  whatLabels = "std",
+  layout = "tree",
+  rotation = 2,
+  residuals = FALSE,
+  intercepts = FALSE,
+  thresholds = FALSE,
+  sizeMan = 6,
+  sizeLat = 10,
+  edge.label.cex = 0.9,
+  nCharNodes = 0,
+  fade = FALSE
+)
+```
+
+# Reliability and Validity Assessment
+
+## Internal Consistency
+
+Cronbach's alpha and composite reliability provide complementary information about the consistency of a multi-item measurement scale.
+
+```{r}
+r3_items <- cfa_data[, c(
+  "q3", "q4", "q5", "q6"
+)]
+
+r6_items <- cfa_data[, c(
+  "q9_r", "q10", "q11", "q12",
+  "q31", "q32", "q33", "q34"
+)]
+
+alpha_r3 <- psych::alpha(
+  r3_items,
+  check.keys = FALSE
+)$total$raw_alpha
+
+alpha_r6 <- psych::alpha(
+  r6_items,
+  check.keys = FALSE
+)$total$raw_alpha
+
+alpha_table <- data.frame(
+  Construct = c(
+    "Employee Proficiencies",
+    "Operational Effectiveness"
+  ),
+  Cronbach_Alpha = c(alpha_r3, alpha_r6)
+)
+
+kable(
+  alpha_table,
+  digits = 3,
+  caption = "Internal consistency assessment"
+)
+```
+
+These alpha estimates reflect the original coding of the indicators. They should be interpreted cautiously because the operational effectiveness items have mixed response formats and directions.
+
+## Composite Reliability
+
+```{r}
+cr <- semTools::compRelSEM(
+  fits$m1
+)
+
+cr
+```
+
+Composite reliability evaluates the proportion of composite-score variance attributable to the underlying construct. A value of approximately 0.70 or higher is generally desirable.
+
+The original operational effectiveness composite has shown particularly low reliability in the analysis. However, opposing coding directions may contribute to this result and should be examined before making a final decision about the construct.
+
+## Convergent Validity
+
+```{r}
+ave <- semTools::AVE(fits$m1)
+
+ave_table <- data.frame(
+  Construct = names(ave),
+  AVE = as.numeric(ave),
+  Guideline = 0.50,
+  Assessment = ifelse(
+    ave >= 0.50,
+    "Meets guideline",
+    "Below guideline"
+  )
+)
+
+kable(
+  ave_table,
+  digits = 3,
+  row.names = FALSE,
+  caption = "Average variance extracted"
+)
+```
+
+```{r}
+ggplot(
+  ave_table,
+  aes(x = Construct, y = AVE, fill = Construct)
+) +
+  geom_col(width = 0.55) +
+  geom_hline(
+    yintercept = 0.50,
+    linetype = "dashed",
+    color = "gray40"
+  ) +
+  geom_text(
+    aes(label = round(AVE, 3)),
+    vjust = -0.5
+  ) +
+  scale_fill_manual(
+    values = c("#287D8E", "#D9A441")
+  ) +
+  coord_cartesian(ylim = c(0, 1)) +
+  labs(
+    title = "Convergent Validity Assessment",
+    subtitle = "Recommended AVE benchmark: 0.50",
+    x = NULL,
+    y = "Average Variance Extracted"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "none")
+```
+
+Employee Proficiencies has an AVE of `r round(ave["Employee_Proficiencies"], 3)`, providing favorable evidence of convergent validity.
+
+Operational Effectiveness has an AVE of `r round(ave["Operational_Effectiveness"], 3)`, which falls below the recommended benchmark.
+
+This suggests that the operational effectiveness factor does not adequately explain the variance of several of its proposed indicators.
+
+## Discriminant Validity
+
+```{r}
+factor_correlations <- lavInspect(
+  fits$m1, "cor.lv"
+)
+
+kable(
+  factor_correlations,
+  digits = 3,
+  caption = "Latent factor correlations"
+)
+```
+
+```{r}
+fornell_larcker <- factor_correlations
+
+diag(fornell_larcker) <- sqrt(ave)
+
+kable(
+  fornell_larcker,
+  digits = 3,
+  caption = "Fornell-Larcker criterion"
+)
+```
+
+The Fornell-Larcker criterion compares the square root of each construct's AVE with the absolute correlation between constructs.
+
+```{r}
+factor_r <- abs(factor_correlations[1, 2])
+
+data.frame(
+  Construct = names(ave),
+  Square_Root_AVE = round(sqrt(ave), 3),
+  Absolute_Correlation = round(factor_r, 3),
+  Meets_Criterion = sqrt(ave) > factor_r
+) |>
+  kable()
+```
+
+The correlation between the two latent factors is approximately 0.720. The square root of AVE for Employee Proficiencies (0.872) is higher than this correlation. However, the corresponding value for Operational Effectiveness (0.558) is lower.
+
+Based on these results, the Fornell-Larcker criterion is not fully satisfied. This suggests that the two constructs may not be sufficiently distinct from each other, particularly because of the measurement limitations of Operational Effectiveness.
+
+These findings helped me understand why it is important to assess both convergent and discriminant validity before moving forward with a structural model.
+
+# Model Diagnostics
+
+## Residual Variances
+
+```{r}
+residuals <- results[
+  results$op == "~~" &
+    results$lhs == results$rhs,
+  c("lhs", "est.std")
+]
+
+kable(
+  residuals,
+  digits = 3,
+  row.names = FALSE,
+  caption = "Standardized variances"
+)
+```
+
+```{r}
+any(residuals$est.std < 0, na.rm = TRUE)
+```
+
+Negative variances may indicate an improper solution and should be investigated before proceeding to structural modeling.
+
+## Modification Indices
+
+```{r}
+mi <- modificationIndices(fits$m1)
+
+mi <- mi[order(-mi$mi), ]
+
+kable(
+  head(
+    mi[, c(
+      "lhs", "op", "rhs", "mi",
+      "epc", "sepc.all"
+    )],
+    10
+  ),
+  digits = 3,
+  row.names = FALSE,
+  caption = "Largest modification indices"
+)
+```
+
+Modification indices help identify potential sources of model misfit.
+
+However, I did not remove indicators or add correlated residuals solely to improve statistical fit. Any future modification should be supported by the meaning of the survey questions and evaluated as an alternative measurement model.
+
+## Measurement Concerns
+
+::: {.callout-important}
+## Operational Effectiveness
+
+One of the most important findings of this analysis is that operational effectiveness may not represent a single coherent reflective construct.
+
+Its indicators cover several aspects of the credit union's operations and use different response formats. Therefore, weak loadings and low convergent validity should not automatically be treated as problems that can be solved by deleting questions.
+:::
+
+# Interpretation and Conclusion
+
+This assignment helped me understand why measurement model assessment is an essential step before conducting Structural Equation Modeling.
+
+The Employee Proficiencies construct provides stronger evidence of convergent validity. Its indicators appear to represent a more consistent underlying concept.
+
+In contrast, Operational Effectiveness presents important measurement concerns. Its lower AVE and low composite reliability suggest that the proposed indicators may capture different dimensions of the credit union's operations. Mixed coding directions may also affect composite reliability.
+
+Although the original two-factor model provides a useful starting point, I would not recommend proceeding directly to structural hypothesis testing without further examining the operational effectiveness construct.
+
+Before moving forward, I would review the questionnaire wording, verify the direction of the indicators, assess their conceptual relationships, and consider theoretically justified alternative specifications.
+
+Overall, this analysis reinforced the importance of evaluating measurement quality rather than assuming that every proposed construct is automatically reliable and valid.
+
+# References
+
+- Byrne, B. M. (2016). *Structural equation modeling with AMOS: Basic concepts, applications, and programming*. Routledge.
+- Fornell, C., & Larcker, D. F. (1981). Evaluating structural equation models with unobservable variables and measurement error. *Journal of Marketing Research, 18*(1), 39–50.
+- Hair, J. F., et al. (2019). *Multivariate data analysis* (8th ed.).
+- Rosseel, Y. (2012). lavaan: An R package for structural equation modeling. *Journal of Statistical Software, 48*(2), 1–36.
+- Dr. Jae Min Jung. Course lectures on CFA, measurement model assessment, reliability, and validity.
+- Case 31: Employees Federal Credit Union. Course dataset and data-analysis materials.
+
+# Appendix: Reproducibility and Publication Links
+
+## Software Information
+
+```{r}
+sessionInfo()
+```
+
+## GitHub Repository
+
+Repository link to be added after publication.
+
+## GitHub Pages Report
+
+Published report link to be added after publication.
