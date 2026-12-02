@@ -731,10 +731,11 @@ Overall, this analysis reinforced the importance of evaluating measurement quali
 sessionInfo()
 ```
 
+
 ## GitHub Repository
 
-Repository link to be added after publication.
+[View GitHub Repository](https://github.com/carmenjimenez97/M13_Case31_Measurement_Model)
 
 ## GitHub Pages Report
 
-Published report link to be added after publication.
+[View Published CFA Report](https://carmenjimenez97.github.io/M13_Case31_Measurement_Model/M13_Case31_Measurement_Model.html)
